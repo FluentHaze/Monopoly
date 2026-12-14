@@ -12,7 +12,7 @@
           ><a href="#rewards" @click.prevent="scrollToSection('rewards')">♙ 奖励中心</a>
         </nav>
         <button class="help-button" aria-label="查看玩法说明" @click="rulesOpen = true">?</button
-        ><span class="event-badge"><span></span> 限时冒险活动 <b>↗</b></span>
+        ><span class="event-badge"><span></span> {{ demo ? '常驻演示' : '限时冒险活动' }} <b>↗</b></span>
       </header>
       <section class="hero">
         <div>
@@ -21,7 +21,7 @@
           <p class="hero-copy"><span>✧</span> 掷出幸运点数，开启你的寻宝之旅</p>
         </div>
         <div class="countdown">
-          <span>◷ 活动倒计时</span><strong data-testid="countdown">{{ countdownText }}</strong>
+          <span>{{ demo ? '体验模式' : '◷ 活动倒计时' }}</span><strong data-testid="countdown">{{ demo ? '不限时' : countdownText }}</strong>
         </div>
       </section>
       <div class="game-layout">
@@ -73,7 +73,8 @@
                       : '掷骰子'
               }}
             </button>
-            <p class="roll-status" role="status" aria-live="polite">{{ status }}</p>
+            <p class="roll-status" role="status" aria-live="polite">{{ expired ? '限时进度已到期，可在演示模式继续体验。' : status }}</p>
+            <a v-if="expired" class="demo-link" :href="demoHref">进入不限时演示</a>
           </div>
           <div class="player-summary">
             <span
@@ -212,23 +213,34 @@ import GameIcon from './components/GameIcon.vue';
 import {
   claimMilestone,
   createGame,
+  DEMO_STORAGE_KEY,
+  isRoundExpired,
   planTurn,
   restoreGame,
   STORAGE_KEY,
   type GameEvent,
+  type GameMode,
   type Tile,
   type TileKind,
 } from './game';
+const url = new URL(window.location.href);
+const demo = url.searchParams.get('demo') === '1';
+const mode: GameMode = demo ? 'demo' : 'timed';
+const storageKey = demo ? DEMO_STORAGE_KEY : STORAGE_KEY;
+url.searchParams.set('demo', '1');
+const demoHref = url.pathname + url.search + url.hash;
 function readGame() {
   try {
-    return restoreGame(localStorage.getItem(STORAGE_KEY));
+    // A first demo visit can copy existing progress without altering the timed save.
+    const saved = localStorage.getItem(storageKey);
+    return restoreGame(saved ?? (demo ? localStorage.getItem(STORAGE_KEY) : null));
   } catch {
     return createGame();
   }
 }
 const game = ref(readGame());
 const now = ref(Date.now());
-const expired = computed(() => now.value >= game.value.expiresAt);
+const expired = computed(() => isRoundExpired(game.value, now.value, mode));
 const countdownText = computed(() => {
   const sec = Math.max(0, Math.floor((game.value.expiresAt - now.value) / 1000));
   return `${String(Math.floor(sec / 86400)).padStart(2, '0')}天 ${[Math.floor((sec % 86400) / 3600), Math.floor((sec % 3600) / 60), sec % 60].map(n => String(n).padStart(2, '0')).join(':')}`;
@@ -294,7 +306,7 @@ function trapFocus(event: KeyboardEvent) {
 }
 function persist() {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(game.value));
+    localStorage.setItem(storageKey, JSON.stringify(game.value));
   } catch {
     status.value += '（当前浏览器无法保存进度）';
   }
@@ -312,7 +324,7 @@ async function rollDice() {
   busy.value = true;
   controller = new AbortController();
   try {
-    const plan = planTurn(game.value, Math.floor(Math.random() * 6) + 1);
+    const plan = planTurn(game.value, Math.floor(Math.random() * 6) + 1, undefined, Date.now(), mode);
     status.value = game.value.slow ? '慢行生效，本次前进 1 格' : `幸运骰子转动中…`;
     await dice.value.roll(plan.steps, controller.signal);
     await maps.value.animate(plan.events, controller.signal);
@@ -396,7 +408,7 @@ onMounted(() => {
     }
   });
   if (boardViewport.value) observer.observe(boardViewport.value);
-  timer = window.setInterval(() => (now.value = Date.now()), 1000);
+  if (!demo) timer = window.setInterval(() => (now.value = Date.now()), 1000);
   persist();
 });
 onBeforeUnmount(() => {
@@ -706,6 +718,20 @@ nav .nav-active {
   line-height: 1.6;
   text-align: center;
   color: #c1dbab;
+}
+.demo-link {
+  display: block;
+  width: fit-content;
+  margin: 0 auto 12px;
+  padding: 10px 4px;
+  color: #d9f48f;
+  font-size: 14px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.demo-link:focus-visible {
+  outline: 2px solid #d9f48f;
+  outline-offset: 2px;
 }
 .player-summary {
   display: flex;

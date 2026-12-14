@@ -55,6 +55,11 @@ export const BOARD: readonly Tile[] = positions.map(([x, y], id) => ({
 }));
 export const MILESTONE_REWARDS = [50, 100, 150, 200, 300] as const;
 export const STORAGE_KEY = 'monopoly-adventure-v2';
+export const DEMO_STORAGE_KEY = 'monopoly-adventure-demo-v2';
+export type GameMode = 'timed' | 'demo';
+export function isRoundExpired(game: Pick<GameState, 'expiresAt'>, now: number, mode: GameMode) {
+  return mode === 'timed' && game.expiresAt <= now;
+}
 export interface GameState {
   version: 2;
   position: number;
@@ -134,10 +139,11 @@ export function planTurn(
   points: number,
   board: readonly Tile[] = BOARD,
   now = Date.now(),
+  mode: GameMode = 'timed',
 ): TurnPlan {
   if (!Number.isInteger(points) || points < 1 || points > 6) throw new Error('骰子点数必须为 1–6');
   if (current.dice <= 0) throw new Error('骰子已用完');
-  if (current.expiresAt <= now) throw new Error('本轮活动已结束');
+  if (isRoundExpired(current, now, mode)) throw new Error('本轮活动已结束');
   if (!board[current.position]) throw new Error('角色位置无效');
   const state: GameState = {
     ...current,

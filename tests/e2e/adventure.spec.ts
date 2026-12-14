@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { createGame, STORAGE_KEY, type GameState } from '../../src/views/monopoly/game';
+import { createGame, DEMO_STORAGE_KEY, STORAGE_KEY, type GameState } from '../../src/views/monopoly/game';
 async function start(page: Page, overrides: Partial<GameState> = {}) {
   const state = { ...createGame(), ...overrides };
   await page.addInitScript(
@@ -134,6 +134,32 @@ test('expired activity prevents roll and does not restart countdown on refresh',
   await expect(page.getByTestId('countdown')).toHaveText('00天 00:00:00');
   await page.reload();
   await expect(page.getByRole('button', { name: '本轮活动已结束' })).toBeDisabled();
+});
+test('expired timed save can continue in demo without modifying the timed save', async ({ page }) => {
+  await start(page, { dice: 98, expiresAt: 1 });
+  const timedSave = await state(page);
+  await page.getByRole('link', { name: '进入不限时演示' }).click();
+  await expect(page).toHaveURL(/demo=1/);
+  await expect(page.getByTestId('countdown')).toHaveText('不限时');
+  await expect(page.getByTestId('dice-count')).toContainText('98');
+  await page.waitForFunction(() => Array.from(document.images).every(i => i.complete));
+  await page.clock.install();
+  await roll(page, 1);
+  await expect(page.getByTestId('dice-count')).toContainText('97');
+  expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)!).position, DEMO_STORAGE_KEY)).toBe(1);
+  expect(await state(page)).toEqual(timedSave);
+  await page.reload();
+  await expect(page.getByTestId('dice-count')).toContainText('97');
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: '本轮活动已结束' })).toBeDisabled();
+  await expect(page.getByTestId('dice-count')).toContainText('98');
+});
+test('direct demo entry starts a fresh game when there is no save', async ({ page }) => {
+  await page.goto('/?demo=1');
+  await expect(page.getByTestId('countdown')).toHaveText('不限时');
+  await expect(page.getByTestId('dice-count')).toContainText('99');
+  await expect(page.getByRole('button', { name: '掷骰子', exact: true })).toBeEnabled();
+  expect(await state(page)).toBeNull();
 });
 test('rules and reset dialogs: focus trap, cancel, confirm, reset storage', async ({ page }) => {
   await start(page, { position: 31, coins: 200, gems: 2, completed: 1 });

@@ -136,6 +136,17 @@ test('zero dice and expired rounds reject without mutation', () => {
     assert.deepEqual(s, copy);
   }
 });
+test('demo mode allows an expired save without altering its deadline or bypassing other rules', () => {
+  const saved = fresh({ dice: 98, expiresAt: 0 });
+  const copy = structuredClone(saved);
+  const plan = planTurn(saved, 1, BOARD, 1000, 'demo');
+  assert.equal(plan.state.position, 1);
+  assert.equal(plan.state.dice, 97);
+  assert.equal(plan.state.expiresAt, 0);
+  assert.deepEqual(saved, copy);
+  assert.throws(() => planTurn(saved, 1, BOARD, 1000), /本轮活动已结束/);
+  assert.throws(() => planTurn({ ...saved, dice: 0 }, 1, BOARD, 1000, 'demo'), /骰子已用完/);
+});
 test('invalid dice and targets reject', () => {
   for (const p of [0, 7, -1, 1.5, NaN]) assert.throws(() => turn(fresh(), p));
   const board = BOARD.map(t => (t.id === 5 ? { ...t, target: 99 } : t));
